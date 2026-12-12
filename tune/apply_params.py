@@ -5,7 +5,9 @@ engine.cpp tu dong dung trong so da chinh khi thay tuned_params.h canh no. Xoa f
 import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 p = json.load(open(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "params_best.json")))["params"]
-txt = "#define KAMI_BAKE_VALUES {" + ",".join("%.6f" % x for x in p) + "}\n"
+p = list(p) + [1.0] * (34 - len(p))
+txt = "#define KAMI_BAKE_VALUES {" + ",".join("%.6f" % x for x in p[:21]) + "}\n"
+txt += "#define KAMI_BAKE_SEARCH {" + ",".join("%.6f" % x for x in p[21:34]) + "}\n"
 for d in (HERE, os.path.dirname(HERE)):
     open(os.path.join(d, "tuned_params.h"), "w").write(txt)
 print("da tao tuned_params.h (tune/ va thu muc engine)")

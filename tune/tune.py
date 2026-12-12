@@ -10,9 +10,11 @@ import argparse, json, math, os, random, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENG = os.path.dirname(HERE)          # thu muc cha: engine.cpp, engine.h, tables.inc dung chung voi ban build .so
-N = 21
+N = 34      # 21 he so danh gia + 13 he so tim kiem
+NE = 21
 NAMES = ["xe","ma","phao","tot","si","tuong","gia_tri_tan_cuoc","mob_xe","mob_ma","mob_phao","he_so_x_tong",
-         "xe_cot_tot","ma_bi_chan","xe_phao_doi_vua","tan_cong_vua_yeu","cap_si_tuong","thu_quan","dem_quan_chenh","tot_qua_song","mat2_tan_cuoc","nuoc_di_truoc"]
+         "xe_cot_tot","ma_bi_chan","xe_phao_doi_vua","tan_cong_vua_yeu","cap_si_tuong","thu_quan","dem_quan_chenh","tot_qua_song","mat2_tan_cuoc","nuoc_di_truoc",
+         "rfm","null_margin","razor","fut1","fut2","fut3","lmp1","lmp2","lmp3","lmr","hist_thr","qdelta","aspiration"]
 LO, HI = 0.5, 1.8
 
 def build(src_a=None, src_b=None):
@@ -47,26 +49,32 @@ def match(th_a, th_b, games, ms, seed):
         r = [f.result() for f in fs]
     return sum(x[0] for x in r), sum(x[1] for x in r), sum(x[2] for x in r)
 
+def loadp(path):
+    """doc file trong so; file cu chi co 21 so (danh gia) -> them 13 so tim kiem = 1.0"""
+    p = json.load(open(path))["params"]
+    return list(p) + [1.0] * (N - len(p))
+
 def run(a):
     rnd = random.Random(a.seed); th = [1.0] * N
-    if a.start and os.path.exists(a.start): th = json.load(open(a.start))["params"]
+    if a.start and os.path.exists(a.start): th = loadp(a.start)
+    free = [i >= NE for i in range(N)] if a.search_only else [True] * N      # --search-only: giu nguyen 21 he so danh gia
     t0 = time.time(); hist = []; it = 0
     while it < a.iters and time.time() - t0 < a.hours * 3600:
         ck = a.c0 / (1 + it) ** 0.101; ak = a.a0 / (1 + it / 50.0) ** 0.602
-        delta = [rnd.choice((-1, 1)) for _ in range(N)]
+        delta = [rnd.choice((-1, 1)) if free[i] else 0 for i in range(N)]
         tp = [min(HI, max(LO, th[i] + ck * delta[i])) for i in range(N)]
         tm = [min(HI, max(LO, th[i] - ck * delta[i])) for i in range(N)]
         w, d, l = match(tp, tm, a.games, a.ms, it + 1)
         n = w + d + l; s = (w + 0.5 * d) / n if n else 0.5
         for i in range(N):
-            th[i] = min(HI, max(LO, th[i] + ak * (2 * s - 1) * delta[i] / (2 * ck)))
+            th[i] = min(HI, max(LO, th[i] + ak * (2 * s - 1) * delta[i] / (2 * ck))) if free[i] else th[i]
         it += 1
         hist.append(list(th)); tail = hist[len(hist) // 2:]          # trung binh nua sau cac vong: giam nhieu
         avg = [sum(h[i] for h in tail) / len(tail) for i in range(N)]
         json.dump({"names": NAMES, "params": th, "iter": it}, open(os.path.join(HERE, "params_last.json"), "w"), indent=1)
         json.dump({"names": NAMES, "params": avg, "iter": it}, open(os.path.join(HERE, "params_best.json"), "w"), indent=1)
         print("vong %d: +%d =%d -%d  (diem %.2f)  %.0f phut" % (it, w, d, l, s, (time.time() - t0) / 60), flush=True)
-        if it % 10 == 0: print("  tham so:", " ".join("%s=%.2f" % (NAMES[i], th[i]) for i in range(N)), flush=True)
+        if it % 10 == 0: print("  tham so:", " ".join("%s=%.2f" % (NAMES[i], th[i]) for i in range(N) if free[i]), flush=True)
 
 def report(w, d, l):
     """w/d/l tu goc nhin ben A. Tra ve (diem_B, elo_B_hon_A, sai_so)."""
@@ -77,15 +85,16 @@ def report(w, d, l):
     return sb, elo, se
 
 def validate(a):
-    th = json.load(open(a.params))["params"]
-    w, d, l = match([1.0] * N, th, a.games, a.ms, 777)      # A = ban goc, B = ban da chinh
+    th = loadp(a.params)
+    base = loadp(a.base_params) if a.base_params and os.path.exists(a.base_params) else [1.0] * N     # --base-params: moc so sanh (VD trong so danh gia da tune, tim kiem = 1.0)
+    w, d, l = match(base, th, a.games, a.ms, 777)      # A = moc, B = ban da chinh
     sb, elo, se = report(w, d, l)
     msg = "Ban goc %d - hoa %d - ban da chinh %d | diem ban chinh %.3f => Elo(chinh - goc) = %+.0f (sai so ~ +-%.0f)" % (w, d, l, sb, elo, se)
     print(msg); open(os.path.join(HERE, "validate_result.txt"), "w").write(msg + "\n")
 
 def enginematch(a):
     """Dau 2 ban ENGINE (code khac nhau): A = thu muc --base, B = thu muc --cand, cung 1 bo trong so (--weights)."""
-    th = json.load(open(a.weights))["params"] if os.path.exists(a.weights) else [1.0] * N
+    th = loadp(a.weights) if os.path.exists(a.weights) else [1.0] * N
     w, d, l = match(th, th, a.games, a.ms, 777)
     sb, elo, se = report(w, d, l)
     msg = "Base %d - hoa %d - cand %d | diem cand %.3f => Elo(cand - base) = %+.0f (sai so ~ +-%.0f)" % (w, d, l, sb, elo, se)
@@ -96,7 +105,7 @@ if __name__ == "__main__":
     p.add_argument("--hours", type=float, default=5); p.add_argument("--iters", type=int, default=100000)
     p.add_argument("--games", type=int, default=32); p.add_argument("--ms", type=int, default=50)
     p.add_argument("--c0", type=float, default=0.10); p.add_argument("--a0", type=float, default=0.03)
-    p.add_argument("--seed", type=int, default=1); p.add_argument("--start", default=""); p.add_argument("--params", default="params_best.json")
+    p.add_argument("--seed", type=int, default=1); p.add_argument("--search-only", action="store_true"); p.add_argument("--base-params", default=""); p.add_argument("--start", default=""); p.add_argument("--params", default="params_best.json")
     p.add_argument("--base", default=os.path.join(ENG, "match", "base")); p.add_argument("--cand", default=os.path.join(ENG, "match", "cand")); p.add_argument("--weights", default="params_start.json")
     a = p.parse_args()
     {"build": lambda: build(), "run": lambda: (build(), run(a)), "validate": lambda: (build(), validate(a)),
