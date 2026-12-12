@@ -21,18 +21,40 @@
 #ifdef KAMI_TUNE
 #define KT_N 21
 static double TP[KT_N];
+#define KT_S 13   // he so tim kiem (nhan voi hang so goc): 0 rfm,1 null,2 razor,3-5 futility d1-3,6-8 LMP d1-3,9 LMR,10 history,11 qdelta,12 aspiration
+static double SP[KT_S];
+static double S_RFM=30,S_NM=150,S_RZ=30,S_HIST=800,S_QD=120,S_ASP=35,S_LMR=1.0;
+static int FUTMv[4]={0,80,150,220},LMPTv[4]={0,10,16,24};
+#define LMRX(x) ((int)((x)*S_LMR+0.5))
+static void searchRebuild(){static const int fb[4]={0,80,150,220},lb[4]={0,10,16,24};
+  S_RFM=30*SP[0];S_NM=150*SP[1];S_RZ=30*SP[2];
+  for(int d=1;d<4;d++){FUTMv[d]=(int)std::lround(fb[d]*SP[2+d]);int l=(int)std::lround(lb[d]*SP[5+d]);LMPTv[d]=l<2?2:l;}
+  S_LMR=SP[9];S_HIST=800*SP[10];S_QD=120*SP[11];S_ASP=35*SP[12];}
 static double EVEx[16],EVDx[16];
 static void tuneRebuild(){const int idx[8]={-1,0,1,5,4,-1,2,3};for(int c=0;c<16;c++){int t=c&7;EVEx[c]=EVEv[c];EVDx[c]=EVDv[c];if(t>=1&&t<=7&&idx[t]>=0){EVEx[c]=EVEv[c]*TP[idx[t]];EVDx[c]=EVDv[c]*TP[6];}}}
 #ifdef KAMI_BAKED
 #include "tuned_params.h"   // #define KAMI_BAKE_VALUES {21 so}
-static struct TuneInit{TuneInit(){const double b[KT_N]=KAMI_BAKE_VALUES;for(int i=0;i<KT_N;i++)TP[i]=b[i];tuneRebuild();}} tuneInit_;
+static struct TuneInit{TuneInit(){const double b[KT_N]=KAMI_BAKE_VALUES;for(int i=0;i<KT_N;i++)TP[i]=b[i];for(int i=0;i<KT_S;i++)SP[i]=1.0;
+#ifdef KAMI_BAKE_SEARCH
+{const double sb[KT_S]=KAMI_BAKE_SEARCH;for(int i=0;i<KT_S;i++)SP[i]=sb[i];}
+#endif
+ searchRebuild();tuneRebuild();}} tuneInit_;
 #else
-static struct TuneInit{TuneInit(){for(int i=0;i<KT_N;i++)TP[i]=1.0;tuneRebuild();}} tuneInit_;
+static struct TuneInit{TuneInit(){for(int i=0;i<KT_N;i++)TP[i]=1.0;for(int i=0;i<KT_S;i++)SP[i]=1.0;searchRebuild();tuneRebuild();}} tuneInit_;
 #endif
 #define TPV(i) (TP[i])
 #else
 #define EVEx EVEv
 #define EVDx EVDv
+#define S_RFM 30
+#define S_NM 150
+#define S_RZ 30
+#define S_HIST 800
+#define S_QD 120.0
+#define S_ASP 35
+#define LMRX(x) (x)
+#define FUTMv FUTM
+#define LMPTv LMPT
 #define TPV(i) 1.0
 #endif
 
@@ -241,7 +263,7 @@ double qs(double al,double be,int ply,int qd,bool chk,int lt){
   n=gen(ply,true);
   for(int i=0;i<n;i++){SELSORT(o,n,i)
     int m=MVS[o+i],f=m&127,t=m>>7,cp=B[t],vv=VALN[cp&7];
-    if(st+vv+QDELTA<=a)continue;
+    if(st+vv+S_QD<=a)continue;
     if(qd>=QRECD&&t!=lt&&vv<VALN[B[f]&7])continue;
     mk(m,ply);
     if(inChk(s)){um(m,ply);continue;}
@@ -262,8 +284,8 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
   if(chk&&ext<4){d++;ext++;}
   if(d<=0)return qs(al,be,ply,0,chk,-1);
   double sEv=-99999;
-  if(!chk&&d<3&&std::fabs(be-1)<MV-100){sEv=evS(false);double em=30*d;if(sEv-em>=be)return sEv-em;}
-  if(nok&&d>=3&&!chk&&attM(s)>=1&&fastS()+150>=be){
+  if(!chk&&d<3&&std::fabs(be-1)<MV-100){sEv=evS(false);double em=S_RFM*d;if(sEv-em>=be)return sEv-em;}
+  if(nok&&d>=3&&!chk&&attM(s)>=1&&fastS()+S_NM>=be){
     if(sEv==-99999)sEv=evS(false);
     if(sEv>=be){
       int R=2+(d>=7?1:0);
@@ -272,14 +294,14 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
       H1=uH1[ply];H2=uH2[ply];STM^=1;
       if(ABORT)return 0;
       if(nv>=be)return be;}}
-  if(!chk&&nok&&d==1){if(sEv==-99999)sEv=evS(false);double rz=sEv+30;if(rz<be){double q=qs(al,be,ply,0,false,-1);return q>rz?q:rz;}}
+  if(!chk&&nok&&d==1){if(sEv==-99999)sEv=evS(false);double rz=sEv+S_RZ;if(rz<be){double q=qs(al,be,ply,0,false,-1);return q>rz?q:rz;}}
   if(ttm==0&&d>=(pv?4:8)){
     capf=cf;ns(d-2,al,be,ply,false,chk,ext);if(ABORT)return 0;
     {int32_t m2=0,d2=0;if(ttProbe(h1,h2,m2,d2))ttm=m2;}}
   int o=ply*MS,n=gen(ply,false);
   if(ttm){for(int i=0;i<n;i++)if(MVS[o+i]==ttm){SCS[o+i]=2000000;break;}}
   bool doFut=false;
-  if(!chk&&d<4&&std::fabs(al)<MV-100){if(sEv==-99999)sEv=evS(false);doFut=sEv+FUTM[d]<=al;}
+  if(!chk&&d<4&&std::fabs(al)<MV-100){if(sEv==-99999)sEv=evS(false);doFut=sEv+FUTMv[d]<=al;}
   double best=-INF;int bm=0,flag=2,ms=0,nq=0;int qb=ply*64;
   for(int i=0;i<n;i++){
     SELSORT(o,n,i)
@@ -288,13 +310,13 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
     if(inChk(s)){um(m,ply);continue;}
     bool gc=inChk(s^1);
     if(doFut&&ms>0&&!isCap&&!gc){um(m,ply);ms++;continue;}
-    if(!pv&&!chk&&d<=3&&!isCap&&!gc&&ms>=LMPT[d]&&HT[pc*90+t]<=0&&m!=KL0&&m!=KL1){um(m,ply);ms++;continue;}
+    if(!pv&&!chk&&d<=3&&!isCap&&!gc&&ms>=LMPTv[d]&&HT[pc*90+t]<=0&&m!=KL0&&m!=KL1){um(m,ply);ms++;continue;}
     capf=isCap?1:0;
     double v;
     if(ms==0){v=-ns(d-1,-be,-al,ply+1,true,gc,ext);}
     else{
       int rd=0;
-      if(d>=3&&ms>=3&&!isCap&&!chk&&!gc){rd=LMRT[(d>39?39:d)*64+(ms>63?63:ms)];if(!pv&&rd<1)rd=1;if(m==KL0||m==KL1)rd--;int hs=HT[pc*90+t];if(hs>800)rd--;else if(hs<0&&rd>0)rd++;if(pv&&rd>0)rd--;if(rd<0)rd=0;if(rd>d-2)rd=d-2;}
+      if(d>=3&&ms>=3&&!isCap&&!chk&&!gc){rd=LMRX(LMRT[(d>39?39:d)*64+(ms>63?63:ms)]);if(!pv&&rd<1)rd=1;if(m==KL0||m==KL1)rd--;int hs=HT[pc*90+t];if(hs>S_HIST)rd--;else if(hs<0&&rd>0)rd++;if(pv&&rd>0)rd--;if(rd<0)rd=0;if(rd>d-2)rd=d-2;}
       v=-ns(d-1-rd,-al-1,-al,ply+1,true,gc,ext);
       if(rd>0&&v>al&&!ABORT){capf=isCap?1:0;v=-ns(d-1,-al-1,-al,ply+1,true,gc,ext);}
       if(v>al&&v<be&&!ABORT){capf=isCap?1:0;v=-ns(d-1,-be,-al,ply+1,true,gc,ext);}}
@@ -358,7 +380,7 @@ void ctx(int ply,const Rep*rep){
       if(isHelper){int q=(idx-1)%20;if(((d+SKP[q])/SKS[q])%2)continue;}
       int64_t itT=nowMs();
       double al=-INF,be=INF;
-      if(d>=5){al=prev-35;be=prev+35;}
+      if(d>=5){al=prev-S_ASP;be=prev+S_ASP;}
       bool finished=false,okPart=false;double itBest=-INF;int itBM=0;
       for(int att2=0;att2<4;att2++){
         double a=al;itBest=-INF;itBM=0;bool failHigh=false,firstDone=false;
@@ -435,7 +457,7 @@ void init(){
 void setFlags(int nd,int x,int open,int xs){bool ch=false;if(nd>=0)ND=nd;if(x>=0&&x!=XON){XON=x;ch=true;}if(open>=0&&open!=OPEN_ON){OPEN_ON=open;ch=true;}if(xs>=0&&xs!=XS){XS=xs;ch=true;}if(ch)forAll([](Worker&w){w.ecClear();});}
 void ttClear(){ttWipe();age=0;}
 #ifdef KAMI_TUNE
-void setTune(const double*p,int n){for(int i=0;i<KT_N;i++)TP[i]=(i<n)?p[i]:1.0;tuneRebuild();forAll([](Worker&w){w.ecClear();});}
+void setTune(const double*p,int n){for(int i=0;i<KT_N;i++)TP[i]=(i<n)?p[i]:1.0;for(int i=0;i<KT_S;i++)SP[i]=(KT_N+i<n)?p[KT_N+i]:1.0;searchRebuild();tuneRebuild();forAll([](Worker&w){w.ecClear();});}
 int tuneCount(){return KT_N;}
 #endif
 bool setHashMB(int mb){if(g_active.load()>0)return false;bool ok=ttAllocMB(mb);age=0;return ok;}
