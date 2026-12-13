@@ -11,6 +11,8 @@ on:
       vgames: {description: "So van kiem chung cuoi (ban goc vs ban chinh)", default: "400"}
       vms: {description: "Thoi gian moi nuoc khi kiem chung (ms)", default: "200"}
       search_only: {description: "true = chi chinh 13 he so TIM KIEM (giu nguyen 21 he so danh gia trong file start); false = chinh ca 34", default: "true"}
+      seed: {description: "Hat giong ngau nhien (doi moi lan chay: 1,2,3...)", default: "1"}
+      games: {description: "So van moi vong SPSA (nhieu hon = it nhieu hon nhung it vong hon)", default: "32"}
       base: {description: "File moc so sanh khi kiem chung (trong thu muc tune). De params_start.json de so voi trong so hien tai", default: "params_start.json"}
 jobs:
   tune:
@@ -28,6 +30,8 @@ jobs:
       VGAMES: ${{ github.event.inputs.vgames }}
       VMS: ${{ github.event.inputs.vms }}
       SEARCH_ONLY: ${{ github.event.inputs.search_only }}
+      SEED: ${{ github.event.inputs.seed }}
+      GAMES: ${{ github.event.inputs.games }}
       BASE_FILE: ${{ github.event.inputs.base }}
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +42,7 @@ jobs:
           echo "start=$START"
           SO=""
           if [ "$SEARCH_ONLY" = "true" ]; then SO="--search-only"; fi
-          python3 tune.py run --hours "$HOURS" --ms "$MS" --a0 "$A0" --c0 "$C0" $START $SO
+          python3 tune.py run --hours "$HOURS" --ms "$MS" --a0 "$A0" --c0 "$C0" --seed "$SEED" --games "$GAMES" $START $SO
       - name: Kiem chung (dau ban goc vs ban da chinh)
         run: python3 tune.py validate --games "$VGAMES" --ms "$VMS" --params params_best.json --base-params "$BASE_FILE" && cat validate_result.txt >> $GITHUB_STEP_SUMMARY
       - name: Tao tuned_params.h
